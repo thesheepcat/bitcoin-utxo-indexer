@@ -207,6 +207,9 @@ mod tests {
         assert!(sql::INDEX_CREATED_AT.contains("utxos_created_at_idx"));
         assert!(sql::INDEX_SCRIPT_PUBKEY.contains("utxos_script_pubkey_idx"));
         assert!(sql::INDEX_SCRIPT_PUBKEY.contains("(script_pubkey)"));
+        // A B-tree cannot hold the longest scriptPubKey the UTXO set
+        // actually contains; the index type is load-bearing, not cosmetic.
+        assert!(sql::INDEX_SCRIPT_PUBKEY.contains("USING hash"));
         assert!(sql::SWAP_DDL.contains("ALTER TABLE utxoset_staging.utxos SET SCHEMA utxoset"));
         assert!(sql::SWAP_DDL.contains("GRANT SELECT ON utxoset.utxos TO utxoset_reader"));
         assert!(sql::SNAPSHOT_INFO_UPSERT.contains("ON CONFLICT (id) DO UPDATE SET"));

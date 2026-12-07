@@ -1,1 +1,16 @@
-CREATE INDEX utxos_script_pubkey_idx ON utxoset_staging.utxos (script_pubkey)
+-- A hash index, not a B-tree (SPEC §9 P6).
+--
+-- A scriptPubKey may be up to MAX_SCRIPT_SIZE (10 000) bytes, while an index
+-- tuple can never exceed INDEX_SIZE_MASK (8191) -- the largest length its
+-- 13-bit header field can hold. A heap tuple that big is fine: TOAST
+-- compresses it and, failing that, stores it out of line. An index tuple has
+-- no out-of-line escape, so `index_form_tuple` can only try compression, and
+-- an incompressible long script makes a B-tree build fail outright with
+-- SQLSTATE 54000. One such script (9 923 bytes) is in the main-chain UTXO set.
+--
+-- A hash index stores a 4-byte hash of the value, so no key length can
+-- overflow it. It serves only `=`, which is the only operator a scriptPubKey
+-- lookup needs, and results stay exact: PostgreSQL rechecks the real value
+-- against the heap row, so a collision cannot produce a false positive.
+-- Hash indexes have been WAL-logged and crash-safe since PostgreSQL 10.
+CREATE INDEX utxos_script_pubkey_idx ON utxoset_staging.utxos USING hash (script_pubkey)

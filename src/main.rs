@@ -366,7 +366,6 @@ async fn pipeline(
             coins_written: plan.coins_written,
             total_sats: loaded.total_sats,
             base_height: plan.base_height,
-            max_script_len: loaded.max_script_len,
         },
     )
     .await?;

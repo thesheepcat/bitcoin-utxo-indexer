@@ -19,6 +19,7 @@ One table, one row per unspent output — roughly 164 million rows and about
 - [Architecture](#architecture)
 - [The database](#the-database)
 - [Querying the data](#querying-the-data)
+- [Where everything lives](#where-everything-lives)
 - [Requirements](#requirements)
 - [Installation](#installation)
 - [Configuration](#configuration)
@@ -192,10 +193,14 @@ CREATE TABLE utxoset.utxos (
 );
 
 CREATE INDEX utxos_created_at_idx    ON utxoset.utxos (created_at);
-CREATE INDEX utxos_script_pubkey_idx ON utxoset.utxos (script_pubkey);
+CREATE INDEX utxos_script_pubkey_idx ON utxoset.utxos USING hash (script_pubkey);
 ```
 
-No primary key and no other indexes. `txid` is stored in **display order** —
+No primary key and no other indexes. The scriptPubKey index is a **hash**
+index rather than a B-tree, because the UTXO set contains a script of 9 923
+bytes and an index tuple cannot exceed 8 191 — see
+[Troubleshooting](#troubleshooting) for the full reason. It serves exact `=`
+lookups, which is all an address query needs. `txid` is stored in **display order** —
 the order explorers show and `gettxout` expects — so `encode(txid, 'hex')`
 gives you the familiar id directly.
 
@@ -269,7 +274,10 @@ as a sample result.)
 
 Any Bitcoin library will do the decoding for you. Verify with `EXPLAIN` that
 your query uses `utxos_script_pubkey_idx` — it only does so for an exact `=`
-match on the whole column.
+match on the whole column. Being a hash index, it supports nothing else: no
+ranges, no `ORDER BY`, and no prefix match, so you cannot use it to ask for
+every script beginning with `0014`. Classifying output types scans the whole
+table anyway, where no index would help.
 
 ### Script types
 
@@ -292,6 +300,91 @@ FROM utxoset.utxos GROUP BY 1 ORDER BY 2 DESC;
 That is a full scan of the table — minutes, not milliseconds. It is a rough
 classification, not Bitcoin Core's `Solver()`; if you need exact types, do it
 in your client.
+
+---
+
+## Where everything lives
+
+Three components, three groups of files. The one thing worth memorising is in
+the last table: there are exactly **two** secrets in the whole system, and only
+one of them exists in two places.
+
+### Bitcoin node
+
+| What | Where | Owner / mode |
+|---|---|---|
+| `bitcoind` binary | `/usr/local/bin/bitcoind` | `root:root` 0755 |
+| `bitcoin-cli` binary | `/usr/local/bin/bitcoin-cli` | `root:root` 0755 |
+| Data directory | `/var/lib/bitcoind` | `bitcoin:bitcoin` 0750 |
+| **Config + RPC password** | `/var/lib/bitcoind/bitcoin.conf` | `bitcoin:bitcoin` 0640 |
+| Block files (pruned) | `/var/lib/bitcoind/blocks/` | `bitcoin:bitcoin` |
+| UTXO database | `/var/lib/bitcoind/chainstate/` | `bitcoin:bitcoin` |
+| The node's own log | `/var/lib/bitcoind/debug.log` | `bitcoin:bitcoin` |
+| Cookie file | `/var/lib/bitcoind/.cookie` | `bitcoin:bitcoin` 0600 |
+| systemd unit | `/etc/systemd/system/bitcoind.service` | `root:root` 0644 |
+
+`bitcoin.conf` holds `prune=550`, `rpcuser=` and `rpcpassword=`. Only `-datadir`
+is on the command line, because Core looks for the config file *inside* the data
+directory — which is also why that one option cannot move into the file. The
+cookie file **does not exist** while `rpcpassword=` is set; that is expected, and
+`bitcoin-cli` does not need it.
+
+### Database
+
+| What | Where | Owner / mode |
+|---|---|---|
+| Compose project | `/opt/utxoset-snapshot/compose.yaml` | `root:root` 0644 |
+| Client auth rules | `/opt/utxoset-snapshot/pg_hba.conf` | `root:root` 0644 |
+| **Superuser password** | `/etc/utxoset-snapshot/db.env` | `root:root` 0600 |
+| Socket directory | `/var/lib/utxoset/pg-socket` | `999:bitcoin` 0750 |
+| The socket itself | `/var/lib/utxoset/pg-socket/.s.PGSQL.5432` | created by the container |
+| Table data | Docker volume `utxoset_utxoset-pgdata` | under `/var/lib/docker/volumes/` |
+| Container | `utxoset-postgres` | — |
+| Network port | `5432`, all interfaces | — |
+
+UID 999 is the `postgres` user inside the official image. The **0750 on the
+socket directory is the entire access control on write access**, because
+`pg_hba.conf` asks for no password from anyone — see
+[Querying the data](#querying-the-data) for what the network port exposes.
+`db.env` holds a password the image demands at first initialisation and nothing
+uses afterwards. `docker volume ls` prints the volume's exact name;
+`data_fs_path = "/var/lib"` in `config.toml` is the free-space probe for it.
+
+### utxoset-snapshot (the job)
+
+| What | Where | Owner / mode |
+|---|---|---|
+| Binary | `/usr/local/bin/utxoset-snapshot` | `root:root` 0755 |
+| **Config + RPC password** | `/etc/utxoset-snapshot/config.toml` | `root:bitcoin` 0640 |
+| Dump files | `/var/lib/bitcoind/utxo-dumps/utxo-<ts>.dat` | `bitcoin:bitcoin` 0750 dir |
+| Dump sidecars | `/var/lib/bitcoind/utxo-dumps/utxo-<ts>.json` | `bitcoin:bitcoin` |
+| Run lock | `/var/lib/bitcoind/utxo-dumps/.utxoset-snapshot.lock` | `bitcoin:bitcoin` |
+| Per-run logs | `/var/log/utxoset-snapshot/run-<ts>.log` | `bitcoin:bitcoin` 0750 |
+| Journal | `journalctl -u utxoset-snapshot` | — |
+| systemd service | `/etc/systemd/system/utxoset-snapshot.service` | `root:root` 0644 |
+| systemd timer | `/etc/systemd/system/utxoset-snapshot.timer` | `root:root` 0644 |
+
+`<ts>` is `YYYYMMDDTHHMMSSZ`. The dumps sit under the *node's* data directory
+rather than the job's, because **bitcoind** is the process that writes them and
+the job only reads them. The lock makes a second concurrent run exit 11. Old
+logs are pruned to `keep_runs`. The `.timer` is generated by `install-timer`
+from `[schedule]`; the `.service` deliberately has no `[Install]` section, so it
+can only be started by the timer or by hand.
+
+### The secrets, and where they are not
+
+| Secret | Lives in | Must match | Used by |
+|---|---|---|---|
+| RPC password | `/var/lib/bitcoind/bitcoin.conf` (`rpcpassword=`) **and** `/etc/utxoset-snapshot/config.toml` (`rpc_password`) | each other, exactly | every RPC call. Logged only as `<redacted>` |
+| `POSTGRES_PASSWORD` | `/etc/utxoset-snapshot/db.env` | nothing | the image, once, at first initialisation |
+
+There is no third password. The database roles authenticate with `trust`, so
+`utxoset_writer` and `utxoset_reader` have none — file permissions and
+`pg_hba.conf` do that job instead.
+
+The RPC password is the only value that exists in two files, which makes it the
+only one that can disagree with itself. Every `exit 21 / HTTP 401` traces back
+to those two lines differing.
 
 ---
 
@@ -340,22 +433,11 @@ sudo install -d -o root    -g bitcoin -m 0750 /etc/utxoset-snapshot         # co
 sudo install -d -o root    -g root    -m 0755 /opt/utxoset-snapshot         # the database's compose project
 ```
 
-Every path the system uses, for reference:
-
-| Path | Owner | Mode |
-|---|---|---|
-| `/var/lib/bitcoind` | `bitcoin:bitcoin` | 0750 |
-| `/var/lib/bitcoind/utxo-dumps` | `bitcoin:bitcoin` | 0750 |
-| `/etc/utxoset-snapshot` | `root:bitcoin` | 0750 |
-| `/etc/utxoset-snapshot/config.toml` | `root:bitcoin` | 0640 |
-| `/etc/utxoset-snapshot/db.env` | `root:root` | 0600 |
-| `/opt/utxoset-snapshot` | `root:root` | 0755 |
-| `/var/lib/utxoset/pg-socket` | `999:bitcoin` | 0750 |
-| `/var/log/utxoset-snapshot` | `bitcoin:bitcoin` | 0750 |
-| `/usr/local/bin/utxoset-snapshot` | `root:root` | 0755 |
-
-UID 999 is the `postgres` user inside the official image. The 0750 on the
-socket folder is what keeps every other local user out of the database.
+Those five directories are everything that has to exist before anything is
+installed into them. The remaining paths are created by later steps; for the
+whole map — binaries, config files, chain data, dumps, logs, and which two
+files hold a password — see
+[Where everything lives](#where-everything-lives).
 
 ### 2. Bitcoin Core
 
@@ -891,12 +973,16 @@ client lets go, run `utxoset-snapshot swap` to finish. Nothing is lost.
 `keep_on_failure = true` it is still there; a fresh `run` discards it and dumps
 again.
 
-**Exit 50 with SQLSTATE 54000.** The UTXO set contains a scriptPubKey too long
-for a B-tree index entry (~2704 bytes). The run logs the longest script it saw
-as `max_script_len` at the end of P5 and warns before the index build. The fix
-is to make `utxos_script_pubkey_idx` a hash index
-(`USING hash (script_pubkey)`), which has no size limit and still serves exact
-matches.
+**Exit 50 with SQLSTATE 54000.** An index entry was too large. This is why
+`utxos_script_pubkey_idx` is a hash index: the main-chain UTXO set holds a
+scriptPubKey of 9 923 bytes, and an index tuple can never exceed 8 191 — the
+largest length its 13-bit header field can represent. A heap tuple that big is
+fine, because TOAST compresses it and otherwise stores it out of line, but an
+index tuple has no out-of-line escape: it can only try compression, and an
+incompressible long script makes a B-tree build fail outright. Hashing the
+value sidesteps the limit entirely. The run logs the longest script it saw as
+`max_script_len` at the end of P5, so that number is worth a look if this
+appears again.
 
 **A run takes far longer than an hour.** Check the per-phase times in the
 summary line. A slow P2 usually means a slow disk; a slow P6 usually means

@@ -1,0 +1,28 @@
+{
+  "name": "utxoset-webapp",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Charts for the utxoset-snapshot database: UTXO count and BTC by creation year",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "recharts": "^3.11.3"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "@types/pg": "^8.23.1",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.1",
+    "pg": "^8.23.1",
+    "typescript": "^5.9.3",
+    "vite": "^8.4.1"
+  }
+}

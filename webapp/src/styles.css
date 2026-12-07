@@ -1,0 +1,377 @@
+/* Palette slots, defined once as custom properties so every mark is written
+   against a role rather than a raw hex value, and dark mode swaps in one
+   place. The dark column is the same hues re-stepped for the dark surface, not
+   an automatic inversion.
+
+   Validated with the dataviz palette validator:
+     light #257de0,#f47230 on #ffffff -- all checks pass, with a contrast WARN
+       on the orange (2.88:1). The warning obliges relief: every chart here
+       ships a table view, which satisfies it.
+     dark  #338ced,#e76624 on #191919 -- all checks pass, both above 3:1. */
+
+.viz-root {
+  color-scheme: light;
+
+  --surface-1: #ffffff;
+  --page-plane: #f9f9f9;
+  --text-primary: #191919;
+  --text-secondary: #666666;
+  --grid: #e7e7e7;
+  --baseline: #c2c2c2;
+  --border: rgba(11, 11, 11, 0.1);
+
+  --series-1: #257de0; /* categorical slot 1 -- UTXO count */
+  --series-2: #f47230; /* categorical slot 2 -- BTC amount */
+}
+
+/* Covers the OS setting. The :not() guard lets an explicit light stamp win. */
+@media (prefers-color-scheme: dark) {
+  :root:where(:not([data-theme="light"])) .viz-root {
+    color-scheme: dark;
+    --surface-1: #191919;
+    --page-plane: #0b0b0b;
+    --text-primary: #efefef;
+    --text-secondary: #9c9c9c;
+    --grid: #303030;
+    --baseline: #474747;
+    --border: rgba(255, 255, 255, 0.1);
+    --series-1: #338ced;
+    --series-2: #e76624;
+  }
+}
+
+/* Covers the in-page toggle, which must beat the OS setting both ways. */
+:root[data-theme="dark"] .viz-root {
+  color-scheme: dark;
+  --surface-1: #191919;
+  --page-plane: #0b0b0b;
+  --text-primary: #efefef;
+  --text-secondary: #9c9c9c;
+  --grid: #303030;
+  --baseline: #474747;
+  --border: rgba(255, 255, 255, 0.1);
+  --series-1: #338ced;
+  --series-2: #e76624;
+}
+
+/* The hover lift: the mark's own hue, pulled toward the surface-side extreme
+   so it reads as "responding" without becoming a different series colour. */
+.viz-root {
+  --series-1-hover: color-mix(in oklab, var(--series-1) 82%, white);
+  --series-2-hover: color-mix(in oklab, var(--series-2) 82%, white);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+  background: var(--page-plane, #f9f9f9);
+  color: var(--text-primary, #191919);
+}
+
+.viz-root {
+  background: var(--page-plane);
+  color: var(--text-primary);
+  min-height: 100vh;
+  padding: 32px 24px 64px;
+}
+
+.shell {
+  max-width: 1040px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+}
+
+/* --- header ------------------------------------------------------------- */
+
+.page-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.page-title {
+  margin: 0;
+  font-size: 22px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+.page-sub {
+  margin: 4px 0 0;
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+
+/* --- snapshot stat tiles ------------------------------------------------ */
+
+.stat-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 1px;
+  background: var(--border);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  overflow: hidden;
+}
+
+.stat {
+  background: var(--surface-1);
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.stat-label {
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--text-secondary);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+/* Proportional figures: tabular-nums makes a standalone value look loose. */
+.stat-value {
+  font-size: 19px;
+  font-weight: 600;
+  line-height: 1.2;
+}
+
+.stat-note {
+  font-size: 11px;
+  color: var(--text-secondary);
+}
+
+/* --- chart card --------------------------------------------------------- */
+
+.card {
+  background: var(--surface-1);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  /* No fixed height: the card grows to include the x-axis band, so the plot
+     never gets its own nested scrollbar. */
+  padding: 20px 20px 12px;
+}
+
+.card-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 4px;
+}
+
+.card-title {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.card-sub {
+  margin: 4px 0 0;
+  font-size: 12px;
+  color: var(--text-secondary);
+  max-width: 62ch;
+  line-height: 1.5;
+}
+
+/* --- view toggle -------------------------------------------------------- */
+
+.toggle {
+  display: inline-flex;
+  flex: none;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  overflow: hidden;
+}
+
+.toggle button {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: 12px;
+  padding: 5px 12px;
+  cursor: pointer;
+}
+
+.toggle button + button {
+  border-left: 1px solid var(--border);
+}
+
+.toggle button:hover {
+  color: var(--text-primary);
+}
+
+.toggle button[aria-pressed="true"] {
+  background: var(--page-plane);
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
+.toggle button:focus-visible {
+  outline: 2px solid var(--series-1);
+  outline-offset: -2px;
+}
+
+/* --- chart chrome ------------------------------------------------------- */
+
+.plot {
+  margin-top: 12px;
+  /* Holds the previous render during a refetch instead of flashing a
+     skeleton, so nothing jumps. */
+  transition: opacity 150ms ease;
+}
+
+.plot[data-stale="true"] {
+  opacity: 0.45;
+}
+
+/* Axis ticks are a column of numbers, so here tabular figures are correct. */
+.recharts-cartesian-axis-tick text {
+  font-variant-numeric: tabular-nums;
+}
+
+.recharts-surface:focus-visible {
+  outline: 2px solid var(--series-1);
+  outline-offset: 2px;
+}
+
+/* --- tooltip ------------------------------------------------------------ */
+
+.tip {
+  background: var(--surface-1);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 8px 10px;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.12);
+  min-width: 120px;
+}
+
+.tip-year {
+  font-size: 11px;
+  color: var(--text-secondary);
+  font-weight: 500;
+}
+
+/* Value leads, label follows: the reader already knows the series. */
+.tip-row {
+  display: flex;
+  align-items: baseline;
+  gap: 7px;
+  margin-top: 4px;
+}
+
+.tip-key {
+  width: 10px;
+  height: 2px;
+  border-radius: 1px;
+  flex: none;
+  transform: translateY(-3px);
+}
+
+.tip-value {
+  font-size: 15px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.tip-unit {
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+/* --- table view --------------------------------------------------------- */
+
+.table-wrap {
+  margin-top: 12px;
+  max-height: 360px;
+  overflow: auto;
+}
+
+table.data {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+table.data th,
+table.data td {
+  padding: 7px 10px;
+  text-align: right;
+  border-bottom: 1px solid var(--grid);
+  white-space: nowrap;
+}
+
+table.data th:first-child,
+table.data td:first-child {
+  text-align: left;
+}
+
+table.data thead th {
+  position: sticky;
+  top: 0;
+  background: var(--surface-1);
+  color: var(--text-secondary);
+  font-size: 11px;
+  font-weight: 500;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  border-bottom: 1px solid var(--baseline);
+}
+
+table.data tfoot td {
+  font-weight: 600;
+  border-bottom: 0;
+  border-top: 1px solid var(--baseline);
+  position: sticky;
+  bottom: 0;
+  background: var(--surface-1);
+}
+
+/* --- states ------------------------------------------------------------- */
+
+.notice {
+  background: var(--surface-1);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 28px 24px;
+  text-align: center;
+}
+
+.notice h2 {
+  margin: 0 0 8px;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.notice p {
+  margin: 0 auto;
+  max-width: 64ch;
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--text-secondary);
+}
+
+.notice code {
+  font-size: 12px;
+  background: var(--page-plane);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 1px 5px;
+}
+
+.elapsed {
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  color: var(--text-primary);
+}
