@@ -214,6 +214,12 @@ mod tests {
         assert!(sql::SWAP_DDL.contains("GRANT SELECT ON utxoset.utxos TO utxoset_reader"));
         assert!(sql::SNAPSHOT_INFO_UPSERT.contains("ON CONFLICT (id) DO UPDATE SET"));
         assert!(sql::SNAPSHOT_INFO_UPSERT.contains("clock_timestamp()"));
+        // Both timestamps must be bound as text and cast server-side. A bare
+        // `$n::timestamptz` makes the server type the parameter as timestamptz,
+        // which tokio-postgres cannot serialize a `String` into: P7 then dies
+        // with "error serializing parameter 0" before reaching the database.
+        assert!(sql::SNAPSHOT_INFO_UPSERT.contains("$1::text::timestamptz"));
+        assert!(sql::SNAPSHOT_INFO_UPSERT.contains("$4::text::timestamptz"));
         assert!(sql::VERIFY_SAMPLE.contains("TABLESAMPLE SYSTEM ({{PERCENT}})"));
         assert!(sql::VERIFY_SAMPLE.contains("LIMIT $1::bigint"));
     }
