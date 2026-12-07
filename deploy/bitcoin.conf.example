@@ -1,0 +1,77 @@
+# Bitcoin Core configuration for utxoset-snapshot.
+#
+# Install at /var/lib/bitcoind/bitcoin.conf, bitcoin:bitcoin, mode 0640.
+# The data directory itself stays on the command line in bitcoind.service,
+# because Core looks for this file *inside* the data directory.
+#
+# Options here are at the top level, with no [main]/[test]/... section, so
+# they apply to whichever network the node runs on. If you ever run more than
+# one network from one data directory, move the network-specific ones into
+# their section.
+
+# ---------------------------------------------------------------------------
+# Pruning. KEEP THIS LINE FOREVER.
+# ---------------------------------------------------------------------------
+# Once a node has pruned, it refuses to start without a prune setting, because
+# going back to a full node means downloading the whole chain again. Losing
+# this line is the single easiest way to break the node.
+prune=550
+
+# Not needed by this job, and incompatible with pruning anyway.
+txindex=0
+
+# ---------------------------------------------------------------------------
+# RPC authentication: pick exactly ONE of the three blocks below
+# ---------------------------------------------------------------------------
+
+# --- 1. Standard: a user name and a password, in cleartext -----------------
+# Simplest to set up and to reason about. In config.toml the job needs
+#   auth         = "userpass"
+#   rpc_user     = "utxoset"
+#   rpc_password = "<the same password as below>"
+#
+# Trade-off: the password exists in cleartext in two files, here and in
+# config.toml. bitcoind also writes NO cookie file while this is set,
+# which costs nothing in practice -- bitcoin-cli reads this same file and
+# authenticates itself. Fine when nothing sensitive is reachable over RPC: a
+# pruned, wallet-less node only exposes public chain data plus dumptxoutset
+# and stop.
+rpcuser=utxoset
+rpcpassword=CHANGE_ME
+
+# --- 2. Hashed: a salted HMAC-SHA-256 instead of the password --------------
+# Same config.toml as option 1 — the job cannot tell the difference, it sends
+# the same HTTP Basic credentials either way. What changes is that this file
+# holds only a verifier, so it can be read, backed up or shared without
+# leaking RPC access. The cookie file also keeps being written.
+#
+# Generate the line with Core's own script, which prints the password too:
+#   python3 /path/to/bitcoin/share/rpcauth/rpcauth.py utxoset
+# The binary release does not ship that script; the README has a short Python
+# snippet that computes the identical value.
+#
+# Repeatable: one line per user.
+#rpcauth=utxoset:<salt>$<hash>
+
+# --- 3. Cookie only: no credentials anywhere ------------------------------
+# Comment out options 1 and 2 entirely and set, in config.toml:
+#   auth        = "cookie"
+#   cookie_file = "/var/lib/bitcoind/.cookie"
+# bitcoind then generates a fresh cookie on every start, readable only by the
+# user it runs as — which is why the job runs as that same `bitcoin` user.
+#
+# Optional, only if the job runs as a *different* user than bitcoind:
+#rpccookieperms=group
+
+# The RPC interface listens on 127.0.0.1 only, which is the default and what
+# this job needs. Do not add rpcbind/rpcallowip unless the job runs on another
+# host, and note that Core's RPC is plain HTTP with no TLS.
+
+# ---------------------------------------------------------------------------
+# First sync only
+# ---------------------------------------------------------------------------
+# Speeds up the initial block download considerably, but holds ~4 GB of RAM
+# and makes every shutdown slow, because that cache is flushed to disk.
+# Comment it out and restart bitcoind once getblockchaininfo reports
+# "initialblockdownload": false. The default is 450 MB.
+#dbcache=4000

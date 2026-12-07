@@ -1,0 +1,51 @@
+name: utxoset
+
+services:
+  postgres:
+    image: postgres:18
+    container_name: utxoset-postgres
+    restart: unless-stopped            # starts again with Docker at boot
+    env_file: /etc/utxoset-snapshot/db.env
+    environment:
+      POSTGRES_DB: utxoset             # superuser stays the default "postgres"
+      TZ: UTC
+    ports:
+      - "5432:5432"                    # all interfaces: any client may connect
+    volumes:
+      - utxoset-pgdata:/var/lib/postgresql          # PostgreSQL 18+ mount point
+      - ./pg_hba.conf:/etc/postgresql/pg_hba.conf:ro
+      - /var/lib/utxoset/pg-socket:/var/run/utxoset-socket   # socket shared with the server
+    shm_size: 1g
+    stop_grace_period: 2m              # time for a clean shutdown
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d utxoset"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+    command:
+      - postgres
+      - -c
+      - listen_addresses=*
+      - -c
+      - hba_file=/etc/postgresql/pg_hba.conf
+      - -c
+      - unix_socket_directories=/var/run/postgresql,/var/run/utxoset-socket
+      - -c
+      - wal_level=minimal
+      - -c
+      - max_wal_senders=0
+      - -c
+      - archive_mode=off
+      - -c
+      - shared_buffers=2GB
+      - -c
+      - maintenance_work_mem=2GB
+      - -c
+      - max_wal_size=8GB
+      - -c
+      - work_mem=256MB
+      - -c
+      - timezone=UTC
+
+volumes:
+  utxoset-pgdata:

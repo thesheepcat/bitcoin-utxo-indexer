@@ -1,0 +1,24 @@
+[Unit]
+Description=Bitcoin Core node
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=bitcoin
+Group=bitcoin
+# Everything else is configured in /var/lib/bitcoind/bitcoin.conf.
+# The data directory has to stay here, because Core looks for bitcoin.conf
+# inside it. Options given here would override the file, so keep this minimal.
+ExecStart=/usr/local/bin/bitcoind -datadir=/var/lib/bitcoind
+Restart=on-failure
+TimeoutStopSec=600
+
+# Basic hardening
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+PrivateDevices=true
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,61 @@
+# utxoset-snapshot configuration
+# Install at /etc/utxoset-snapshot/config.toml, root:bitcoin, mode 0640.
+# Every key below must be present. Unknown keys are rejected.
+# All times are UTC.
+
+[bitcoind]
+rpc_url           = "http://127.0.0.1:8332"
+# How to authenticate: "userpass" or "cookie".
+#
+#   userpass -> rpc_user + rpc_password. Matches EITHER of bitcoind's two
+#               credential schemes in bitcoin.conf -- `rpcuser=`/`rpcpassword=`
+#               (the standard here) or the hashed `rpcauth=`. The job sends the
+#               same HTTP Basic credentials for both, so there is nothing to
+#               change here when you switch between them.
+#               cookie_file is then unused; set it to "".
+#   cookie   -> bitcoind's generated cookie file. Needs bitcoin.conf to NOT set
+#               `rpcpassword=`, which suppresses the cookie entirely.
+#               rpc_user and rpc_password are then unused; set them to "".
+auth              = "userpass"
+rpc_user          = "utxoset"
+# The same password as the `rpcpassword=` (or `rpcauth=`) line in bitcoin.conf.
+# It is never logged: the program treats it as a secret and prints only
+# <redacted>. This file is root:bitcoin mode 0640, same protection as
+# bitcoin.conf, which holds the same password.
+rpc_password      = "CHANGE_ME"
+# Only used when auth = "cookie". Leave as "" if unused.
+cookie_file       = "/var/lib/bitcoind/.cookie"
+rpc_timeout_s     = 60                            # every RPC call except dumptxoutset (no timeout)
+network           = "main"                        # main | test | testnet4 | signet | regtest
+sync_wait_minutes = 120                           # P1: how long to wait for the node to be synced
+
+[dump]
+dir             = "/var/lib/bitcoind/utxo-dumps"  # absolute; bitcoind writes here, the job reads here
+min_free_gb     = 15                              # free space needed for the dump
+keep_on_failure = true                            # keep the dump if a later phase fails
+
+[database]
+host                  = "/var/lib/utxoset/pg-socket"  # a path = Unix socket folder (no password); tests may use a host name
+port                  = 5432
+dbname                = "utxoset"
+user                  = "utxoset_writer"
+admin_user            = "postgres"                # used only by init-db
+data_fs_path          = "/var/lib"                # a readable path on the filesystem holding Docker volumes
+min_free_gb           = 40                        # free space needed for the new table and its indexes
+swap_lock_timeout_s   = 5
+swap_max_wait_minutes = 10
+
+[load]
+decode_threads = 0          # 0 = number of CPU cores
+batch_size     = 100000     # UTXOs per batch passed between threads
+verify_sample  = 1000       # rows checked against gettxout in P6
+
+[schedule]
+day  = "sunday"             # monday ... sunday
+time = "03:00"              # HH:MM, 24-hour, always UTC
+
+[logging]
+level     = "info"          # error | warn | info | debug
+format    = "text"          # text | json
+dir       = "/var/log/utxoset-snapshot"
+keep_runs = 12
